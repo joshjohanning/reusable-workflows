@@ -129,23 +129,36 @@ git() {
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(path.read_text(), updated)
 
-    def test_upgrade_guard_keeps_current_locks_eligible_for_pin_updates(self):
+    def test_upgrade_guard_skips_when_version_is_unchanged(self):
         workflows = self.root / ".github/workflows"
         workflows.mkdir(parents=True)
-        (workflows / "agent.lock.yml").write_text(
-            '# gh-aw-metadata: {"compiler_version":"v1.2.2"}\n'
+        lock = workflows / "agent.lock.yml"
+        validator = workflows / "validate.yml"
+        lock.write_text('# gh-aw-metadata: {"compiler_version":"v1.2.2"}\n')
+        validator.write_text(
+            f"      - uses: github/gh-aw-actions/setup-cli@{NEW_SHA} # v1.2.2\n"
         )
-        result = self.run_step("Check whether an upgrade is needed", "gh() { :; }")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("needed=true", self.output.read_text())
-        self.output.write_text("")
-        result = self.run_step(
-            "Check whether an upgrade is needed",
-            "gh() { printf 'https://github.com/example/repo/pull/1\\n'; }",
+
+        def check(prelude="gh() { :; }"):
+            self.output.write_text("")
+            result = self.run_step("Check whether an upgrade is needed", prelude)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return self.output.read_text()
+
+        self.assertIn("needed=false", check())
+        validator.write_text(
+            f"      - uses: github/gh-aw-actions/setup-cli@{OLD_SHA} # v1.0.1\n"
         )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("needed=false", self.output.read_text())
-        (workflows / "agent.lock.yml").unlink()
+        self.assertIn("needed=true", check())
+        validator.unlink()
+        self.assertIn("needed=false", check())
+        lock.write_text('# gh-aw-metadata: {"compiler_version":"v1.0.1"}\n')
+        self.assertIn("needed=true", check())
+        self.assertIn(
+            "needed=false",
+            check("gh() { printf 'https://github.com/example/repo/pull/1\\n'; }"),
+        )
+        lock.unlink()
         result = self.run_step("Check whether an upgrade is needed", "gh() { :; }")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("::error::No compiled", result.stdout)
