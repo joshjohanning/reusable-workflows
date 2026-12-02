@@ -87,6 +87,7 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.token }}
         VERSION: ${{ steps.version.outputs.version }}
+        NEW_SHA: ${{ steps.version.outputs.setup-cli-sha }}
         BASE: ${{ inputs.base-branch || github.event.repository.default_branch }}
       shell: bash
       run: |
@@ -106,8 +107,28 @@ runs:
           exit 1
         fi
 
-        # Compiler versions alone do not capture stale validator pins or
-        # action updates. Let upgrade and the resulting diff decide.
+        # Only upgrade when the gh-aw version changes. Re-running gh aw upgrade
+        # on the same version still regenerates skill files from gh-aw's
+        # default branch, which would open a PR every week.
+        stale=()
+        for lock in "${locks[@]}"; do
+          current="$(sed -nE '1,10s/.*"compiler_version":"([^"]+)".*/\1/p' "$lock" | head -n 1)"
+          [ "$current" = "$VERSION" ] || stale+=("$lock (${current:-unknown})")
+        done
+        files=(.github/workflows/*.yml .github/workflows/*.yaml)
+        for file in "${files[@]}"; do
+          [[ "$file" != *.lock.yml ]] || continue
+          while IFS= read -r pin; do
+            [ "$pin" = "$NEW_SHA" ] || stale+=("$file (setup-cli@${pin})")
+          done < <(grep -oE "github/gh-aw-actions/setup-cli@[^[:space:]'\"]+" "$file" | sed 's/.*@//')
+        done
+
+        if [ "${#stale[@]}" -eq 0 ]; then
+          echo "Already on gh-aw ${VERSION}; nothing to upgrade."
+          echo "needed=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        printf 'Not on gh-aw %s: %s\n' "$VERSION" "${stale[*]}"
         echo "needed=true" >> "$GITHUB_OUTPUT"
 
     - name: Install gh-aw

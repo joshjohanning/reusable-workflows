@@ -10,7 +10,9 @@ the current repository. It:
 
 1. Checks out the base branch with the provided token.
 2. Resolves the target gh-aw version (latest stable release by default).
-3. Skips if an upgrade PR is already open against the base branch.
+3. Skips if an upgrade PR is already open against the base branch, or if every
+   lock file was compiled with the target version and every
+   `github/gh-aw-actions/setup-cli` pin already points to it.
 4. Runs `gh aw upgrade` (codemods, action pins, agent and skill files, and
    recompiled lock files).
 5. Updates other `github/gh-aw-actions/setup-cli` pins (SHA, version comment,
