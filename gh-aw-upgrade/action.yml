@@ -121,6 +121,27 @@ runs:
           while IFS= read -r pin; do
             [ "$pin" = "$NEW_SHA" ] || stale+=("$file (setup-cli@${pin})")
           done < <(grep -oE "github/gh-aw-actions/setup-cli@[^[:space:]'\"]+" "$file" | sed 's/.*@//')
+          while IFS= read -r compiler; do
+            [ "$compiler" = "$VERSION" ] || stale+=("$file (setup-cli version:${compiler})")
+          done < <(awk -v q="'" '
+            function indent(s) { match(s, /^ */); return RLENGTH }
+            BEGIN { k = -1; num = "^[\"" q "]?v?[0-9]+\\.[0-9]+\\.[0-9]+[\"" q "]?" }
+            {
+              line = $0
+              if (k >= 0 && line ~ /[^[:space:]]/ && line !~ /^[[:space:]]*#/ && indent(line) < k) k = -1
+              if (k >= 0 && match(line, /^[[:space:]]*version:[[:space:]]*/)) {
+                rest = substr(line, RLENGTH + 1)
+                if (match(rest, num)) {
+                  version = substr(rest, 1, RLENGTH); suffix = substr(rest, RLENGTH + 1)
+                  if (suffix ~ /^[[:space:]]*(#.*)?$/) {
+                    gsub("[\"" q "]", "", version)
+                    if (version !~ /^v/) version = "v" version
+                    print version
+                  }
+                }
+              }
+              if (line ~ /github\/gh-aw-actions\/setup-cli@/) k = index(line, "uses:") - 1
+            }' "$file")
         done
 
         if [ "${#stale[@]}" -eq 0 ]; then
